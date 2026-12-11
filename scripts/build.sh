@@ -46,12 +46,12 @@ if [ "$PORTVER" != "$VER" ]; then
 		"https://github.com/louislam/uptime-kuma/releases/download/$VER/dist.tar.gz"
 
 	echo "=== Regenerating distinfo"
-	make makesum BATCH=yes
+	make makesum BATCH=yes ALLOW_UNSUPPORTED_SYSTEM=yes
 	rm -rf "$TMP"
 fi
 
 echo "=== Building package"
-make package BATCH=yes
+make package BATCH=yes ALLOW_UNSUPPORTED_SYSTEM=yes
 
 PKG="$(find "$PORT/work/pkg" -name 'uptime-kuma-*.pkg' | head -n 1)"
 if [ -z "$PKG" ]; then
