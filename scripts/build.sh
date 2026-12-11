@@ -26,12 +26,20 @@ cd "$PORT"
 PORTVER="$(make -V DISTVERSION)"
 echo "=== Port DISTVERSION: $PORTVER"
 
+DISTDIR=/usr/ports/distfiles/uptime-kuma
+mkdir -p "$DISTDIR"
+
+# Always use the upstream dist.tar.gz for this version. The port's distinfo
+# may pin an older dist (seen with 2.5.13: frontend still said 2.5.9), and
+# make fetch would silently take that stale file from a FreeBSD mirror.
+echo "=== Fetching upstream dist.tar.gz"
+fetch -o "$DISTDIR/dist.tar.gz" \
+	"https://github.com/louislam/uptime-kuma/releases/download/$VER/dist.tar.gz"
+
 if [ "$PORTVER" != "$VER" ]; then
 	echo "=== Port is behind upstream; retargeting to $VER"
 	sed -i '' "s/^DISTVERSION=.*/DISTVERSION=	$VER/" Makefile
 
-	DISTDIR=/usr/ports/distfiles/uptime-kuma
-	mkdir -p "$DISTDIR"
 	TMP="$(mktemp -d)"
 
 	echo "=== Generating npm cache tarball"
@@ -40,15 +48,11 @@ if [ "$PORTVER" != "$VER" ]; then
 	(cd "$TMP/uptime-kuma-$VER" && HOME="$TMP" npm_config_cache="$TMP/.npm" \
 		npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund)
 	(cd "$TMP" && tar czf "$DISTDIR/uptime-kuma-npm-cache-$VER.tar.gz" .npm)
-
-	echo "=== Fetching upstream dist.tar.gz"
-	fetch -o "$DISTDIR/dist.tar.gz" \
-		"https://github.com/louislam/uptime-kuma/releases/download/$VER/dist.tar.gz"
-
-	echo "=== Regenerating distinfo"
-	make makesum BATCH=yes ALLOW_UNSUPPORTED_SYSTEM=yes
 	rm -rf "$TMP"
 fi
+
+echo "=== Regenerating distinfo"
+make makesum BATCH=yes ALLOW_UNSUPPORTED_SYSTEM=yes
 
 echo "=== Building package"
 make package BATCH=yes ALLOW_UNSUPPORTED_SYSTEM=yes
