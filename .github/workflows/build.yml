@@ -1,0 +1,85 @@
+name: Build Uptime Kuma FreeBSD package
+
+on:
+  schedule:
+    # Twice daily; GitHub occasionally drops scheduled runs.
+    - cron: "23 2,14 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream version to build (empty = latest stable)"
+        required: false
+        type: string
+      force:
+        description: "Rebuild even if the release already exists"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -eu
+          if [ -n "$INPUT_VERSION" ]; then
+            VER="$INPUT_VERSION"
+          else
+            VER="$(gh api repos/louislam/uptime-kuma/releases --jq \
+              '[.[] | select(.prerelease == false and (.tag_name | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name')"
+          fi
+          echo "Upstream latest stable: $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [ "$INPUT_FORCE" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$VER already exists, skipping build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      VER: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in FreeBSD 14.3 VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.3"
+          envs: "VER"
+          prepare: |
+            pkg install -y git node24 npm-node24 esbuild gmake python312 py312-setuptools sqlite3
+          run: |
+            sh scripts/build.sh "$VER"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls -lh out/
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            gh release upload "v$VER" out/* --clobber
+          else
+            gh release create "v$VER" out/* \
+              --title "Uptime Kuma $VER (FreeBSD 14 amd64)" \
+              --notes "Built from the official FreeBSD port recipe (net-mgmt/uptime-kuma) targeting upstream Uptime Kuma $VER, in a FreeBSD 14.3 VM on GitHub Actions."
+          fi
